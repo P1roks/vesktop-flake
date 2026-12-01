@@ -1,0 +1,69 @@
+# Bumps the pinned upstream AppImage, gated on a real Nix build.
+#
+# Design note: this deliberately pushes straight to main (no PR) and runs
+# `nix build` BEFORE pushing, in this same workflow run. The default
+# GITHUB_TOKEN cannot trigger further workflow runs (GitHub anti-recursion),
+# so a PR-based gate would need a PAT secret and extra machinery. A failed
+# build therefore leaves the repo untouched and only notifies via the failed
+# run. Nothing reaches main unless the new pin actually builds.
+name: update-pin
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Nix
+        run: |
+          sh <(curl -L https://nixos.org/nix/install) --no-daemon
+          echo "$HOME/.nix-profile/bin" >> "$GITHUB_PATH"
+
+      - name: Check upstream for a new release
+        id: check
+        run: |
+          latest="$(curl -sf https://api.github.com/repos/Vencord/Vesktop/releases/latest \
+            | jq -r '.tag_name | sub("^v"; "")')"
+          pinned="$(grep -oP 'version = "\K[^"]+' package.nix | head -1)"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+          if [ -z "$latest" ] || [ "$latest" = "$pinned" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump pin
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          set -euxo pipefail
+          version="${{ steps.check.outputs.latest }}"
+          url="https://github.com/Vencord/Vesktop/releases/download/v${version}/Vesktop-${version}.AppImage"
+          # Fail loudly if a release ships without the x86_64 AppImage asset.
+          curl -sfIL "$url" >/dev/null
+          sed -i "s/version = \"[^\"]*\"/version = \"${version}\"/" package.nix
+          hash="$(nix store prefetch-file --hash-type sha256 "$url" \
+            | sed -n "s/.*(hash '\(sha256-[^']*\)').*/\1/p")"
+          sed -i "s|hash = \"sha256-[^\"]*\"|hash = \"${hash}\"|" package.nix
+          grep -E 'version|hash' package.nix
+
+      - name: Build (the gate)
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          nix --extra-experimental-features 'nix-command flakes' build .#vesktop \
+            --print-build-logs
+
+      - name: Commit and push
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          git config user.name "pin-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add package.nix
+          git commit -m "bump: v${{ steps.check.outputs.latest }}"
+          git push
