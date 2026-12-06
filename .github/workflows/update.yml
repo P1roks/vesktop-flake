@@ -48,8 +48,14 @@ jobs:
           # Fail loudly if a release ships without the x86_64 AppImage asset.
           curl -sfIL "$url" >/dev/null
           sed -i "s/version = \"[^\"]*\"/version = \"${version}\"/" package.nix
-          hash="$(nix --extra-experimental-features 'nix-command flakes' store prefetch-file --hash-type sha256 "$url" \
-            | sed -n "s/.*(hash '\(sha256-[^']*\)').*/\1/p")"
+          # --json: the human-readable "(hash '...')" summary is printed on
+          # stderr and bypasses a pipe (the cause of the empty-hash gate
+          # failure); --json goes to stdout and jq-parses reliably.
+          hash="$(nix --extra-experimental-features 'nix-command flakes' store prefetch-file --json --hash-type sha256 "$url" | jq -r .hash)"
+          if [ -z "$hash" ] || [ "$hash" = "null" ]; then
+            echo "prefetch produced no hash" >&2
+            exit 1
+          fi
           sed -i "s|hash = \"sha256-[^\"]*\"|hash = \"${hash}\"|" package.nix
           grep -E 'version|hash' package.nix
 
