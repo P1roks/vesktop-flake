@@ -48,7 +48,7 @@ jobs:
           # Fail loudly if a release ships without the x86_64 AppImage asset.
           curl -sfIL "$url" >/dev/null
           sed -i "s/version = \"[^\"]*\"/version = \"${version}\"/" package.nix
-          hash="$(nix store prefetch-file --hash-type sha256 "$url" \
+          hash="$(nix --extra-experimental-features 'nix-command flakes' store prefetch-file --hash-type sha256 "$url" \
             | sed -n "s/.*(hash '\(sha256-[^']*\)').*/\1/p")"
           sed -i "s|hash = \"sha256-[^\"]*\"|hash = \"${hash}\"|" package.nix
           grep -E 'version|hash' package.nix
