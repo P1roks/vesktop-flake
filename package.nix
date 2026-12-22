@@ -7,11 +7,11 @@ let
   # Upstream publishes x86_64 AppImages (arm64 as a separate asset); bump
   # both fields together (.github/workflows/update.yml does this automatically).
   pname = "vesktop";
-  version = "1.7.2";
+  version = "1.7.3";
 
   src = fetchurl {
     url = "https://github.com/Vencord/Vesktop/releases/download/v${version}/Vesktop-${version}.AppImage";
-    hash = "sha256-elu+Em6FjDJfTyQ1ZxTbGpjLeSQFBWZas+pFS9j5/0I=";
+    hash = "sha256-J0sNm9GkQIrsVXnwuld8TvoUYQyrCGlDsmYMyTfX7+M=";
   };
 
   appimageContents = appimageTools.extract {
